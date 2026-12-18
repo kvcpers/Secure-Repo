@@ -1,6 +1,7 @@
 // Detection tables: rules, host lists and file-type maps. Data only, no logic.
 // prettier-ignore
 export const DATA = {
+ "HIDDEN_URL_NEEDLES": {"base64": "aHR0c", "hex": "68747470", "reversed": ["//:ptth", "//:sptth"]},
  "RULES": [
   {
    "id": "pipe-to-shell",

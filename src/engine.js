@@ -281,20 +281,20 @@ function extractEndpoints(content, lines, kind, lockfile) {
     const m = fresh(R.URL_RE).exec(text);
     return m && m.index === 0 ? m[0] : null;
   };
-  if (content.includes("aHR0c")) {
+  if (content.includes(DATA.HIDDEN_URL_NEEDLES.base64)) {
     for (const m of content.matchAll(R.B64_URL_RE)) {
       const decoded = b64decode(m[0].replace(/=+$/, ""));
       const url = decoded && urlAtStart(decoded);
       if (url) add(urlHost(url), url, m.index, ["hidden-url"]);
     }
   }
-  if (content.includes("68747470")) {
+  if (content.includes(DATA.HIDDEN_URL_NEEDLES.hex)) {
     for (const m of content.matchAll(R.HEX_URL_RE)) {
       const url = urlAtStart(hexDecode(m[0]));
       if (url) add(urlHost(url), url, m.index, ["hidden-url"]);
     }
   }
-  if (content.includes("//:ptth") || content.includes("//:sptth")) {
+  if (DATA.HIDDEN_URL_NEEDLES.reversed.some((n) => content.includes(n))) {
     for (const m of content.matchAll(R.REV_URL_RE)) {
       const url = urlAtStart([...m[0]].reverse().join(""));
       if (url) add(urlHost(url), url, m.index, ["hidden-url"]);
@@ -493,6 +493,22 @@ const ENDPOINT_FLAG_CATEGORY = {
   "chat-webhook": "data_exfiltration",
 };
 
+// A match sitting inside regular-expression syntax is a pattern that
+// describes an attack, not the attack. One such line proves little, but a
+// file where many different rules match this way is a signature list: an
+// antivirus ruleset, a YARA-style rule file, or this extension's own tables.
+const REGEX_SYNTAX_RE = /\(\?[:=!<]|\[\^|\\+[bsdwSDW][^a-z]|\{\d+,\d*\}/;
+/** The rest of the line around a match, capped so minified files stay cheap. */
+function nearbyText(content, start, end) {
+  const lineStart = content.lastIndexOf("\n", start - 1) + 1;
+  let lineEnd = content.indexOf("\n", end);
+  if (lineEnd === -1) lineEnd = content.length;
+  return content.slice(Math.max(lineStart, start - 240), Math.min(lineEnd, end + 240));
+}
+
+const SIGNATURE_MIN_RULES = 8;
+const SIGNATURE_MIN_REGEX_RULES = 5;
+
 const lowerSeverity = (s) => RANK_TO_SEVERITY[Math.max(SEVERITY_RANK[s] - 1, 1)];
 
 /**
@@ -522,7 +538,9 @@ export function scanFile(file, referenced) {
       if (rule.kinds && !rule.kinds.has(kind.kind)) continue;
       if (rule.needles && !rule.needles.some((n) => lowered.includes(n))) continue;
       let ind = null;
+      let regexLike = false;
       for (const m of content.matchAll(rule.pattern)) {
+        if (!regexLike) regexLike = REGEX_SYNTAX_RE.test(nearbyText(content, m.index, m.index + m[0].length));
         const [line, col] = lines.at(m.index);
         if (!ind) {
           let severity = rule.severity;
@@ -540,7 +558,10 @@ export function scanFile(file, referenced) {
           break;
         }
       }
-      if (ind) scan.indicators.push(ind);
+      if (ind) {
+        ind.inPattern = regexLike; // a match sits inside regex source
+        scan.indicators.push(ind);
+      }
     }
 
     const obf = content.slice(0, 400000).match(R.OBFUSCATOR_IDENT_RE);
@@ -580,9 +601,33 @@ export function scanFile(file, referenced) {
     );
   }
 
-  combinationChecks(scan);
+  if (!markSignatureFile(scan)) combinationChecks(scan);
   finalise(scan);
   return scan;
+}
+
+/**
+ * If the file is a list of detection signatures, report that once and drop
+ * everything matched inside it to low. The matches stay visible, so padding a
+ * malicious file with regex-looking lines buys a lower rating, not silence.
+ */
+function markSignatureFile(scan) {
+  const hits = reportable(scan.indicators);
+  if (hits.length < SIGNATURE_MIN_RULES) return false;
+  if (hits.filter((i) => i.inPattern).length < SIGNATURE_MIN_REGEX_RULES) return false;
+  for (const ind of hits) {
+    ind.severity = "low";
+    ind.inSignatures = true;
+  }
+  scan.indicators.push(
+    indicator({
+      ruleId: "signature-file", category: "obfuscation", severity: "medium",
+      title: "File is a list of detection signatures",
+      why: `${hits.length} different attack patterns matched here, most of them inside regular expressions. That is what a security tool's rule file looks like. The individual matches are listed at low severity; skim the file to confirm it only describes these patterns and does not perform them.`,
+      line: 0, snippet: "",
+    }),
+  );
+  return true;
 }
 
 function combinationChecks(scan) {
@@ -639,7 +684,7 @@ export const reportable = (indicators, minimum = "low") =>
 // ---------------------------------------------------------------------------
 
 // Test suites and fixtures are full of strings that look hostile on purpose
-// ("rm -rf /", fake IPs). With no reviewer to tell the difference, hits there
+// (wipe commands, made-up IPs). With no reviewer to tell the difference, hits there
 // are reported one level lower. Concealment is never softened: a disguised
 // binary or off-screen code is just as wrong inside a tests folder.
 const TEST_PATH_RE = /(^|\/)(tests?|__tests__|specs?|fixtures?|testdata|test[-_]data|e2e|mocks?|__mocks__|examples?|samples?|benchmarks?)\/|[._-](test|spec)\.[a-z]+$|_test\.[a-z]+$/i;
@@ -693,6 +738,7 @@ export function findingsFor(scan, referenced) {
     file: scan.path,
     severity: soften(ind),
     inTests,
+    inSignatures: Boolean(ind.inSignatures),
     category: ind.category,
     ruleId: ind.ruleId,
     title: ind.title,

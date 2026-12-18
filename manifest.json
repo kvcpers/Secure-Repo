@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Secure Repo",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Check a GitHub repository before you run it: which servers it talks to, and whether it steals data or runs hidden code.",
   "action": {
     "default_title": "Secure Repo — check this repository",

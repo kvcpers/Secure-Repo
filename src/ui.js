@@ -90,6 +90,7 @@ export function findingCard(f, { compact = false } = {}) {
     el("span", { class: "finding-title" }, f.title),
     compact ? null : chip(CATEGORY_LABEL[f.category] || f.category),
     !compact && f.inTests ? chip("in tests / examples", true) : null,
+    !compact && f.inSignatures ? chip("inside a signature list", true) : null,
   );
   if (compact) return el("div", { class: "finding compact" }, head, el("div", { class: "mono muted wrap" }, where));
   return el(

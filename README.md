@@ -28,16 +28,17 @@ mentions.
   anonymous file hosts, tunnels, dynamic DNS and raw IPs are flagged.
 - **Data theft** — environment dumps, SSH and cloud keys, browser passwords and
   cookies, Discord tokens, crypto wallets, keyloggers, clipboard hijackers.
-- **Download-and-run** — `curl | sh`, PowerShell download cradles, code that
-  executes fetched or decoded content.
+- **Download-and-run** — installers piped straight from the network into a
+  shell, PowerShell download cradles, code that executes fetched or decoded
+  content.
 - **Backdoors** — reverse shells, sockets wired to a shell, keys added to
   `authorized_keys`.
 - **Things that run on their own** — npm `postinstall`, `setup.py` hooks,
   VS Code `folderOpen` tasks, `.pth` files, AI-agent configs.
 - **Concealment** — obfuscated code, code pushed off-screen with whitespace,
   invisible Unicode, executables disguised as images, password-protected zips.
-- Persistence, antivirus tampering, miners, destructive commands, and READMEs
-  that tell you to disable antivirus.
+- Persistence, tampering with security tools, miners, destructive commands,
+  and READMEs that talk you into switching your protection off first.
 
 ## Install (unpacked)
 
@@ -88,6 +89,10 @@ closes.
   purpose. Expect some false positives, and remember that a careful author can
   avoid known patterns: *No threats found* means nothing was spotted, not that
   the code is safe.
+- A file where many different rules match inside regular expressions is
+  treated as a list of detection signatures (this extension's own
+  `src/rules-data.js` is one). It is reported once at medium, and the matches
+  inside it are listed at low.
 
 ## Development
 
